@@ -118,6 +118,8 @@ func (s *Service) ApprovePlan(ctx context.Context, id, version int64, actor stri
 }
 
 // CancelPlan 取消计划；已批准计划存在进行中窗口时拒绝。
+// 只有 granted 或 active 窗口才算进入作业、应阻止取消；
+// applied 申请尚未批准，调度员可撤回尚未进入作业的申请。
 func (s *Service) CancelPlan(ctx context.Context, id, version int64, actor string) error {
 	return mapErr(s.db.WithinTx(ctx, func(tx *sqlite.Repos) error {
 		plan, err := tx.GetPlan(ctx, id)
@@ -131,7 +133,7 @@ func (s *Service) CancelPlan(ctx context.Context, id, version int64, actor strin
 			return transitionErr(err)
 		}
 		if plan.Status == domain.PlanStatusApproved {
-			for _, st := range []string{domain.WindowStatusApplied, domain.WindowStatusGranted, domain.WindowStatusActive} {
+			for _, st := range []string{domain.WindowStatusGranted, domain.WindowStatusActive} {
 				wins, err := tx.ListWindows(ctx, sqlite.WindowFilter{PlanID: id, Status: st}, 0, 1)
 				if err != nil {
 					return err
