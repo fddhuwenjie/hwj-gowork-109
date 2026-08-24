@@ -1,0 +1,11 @@
+.git
+.gitignore
+data/
+*.db
+*.db-wal
+*.db-shm
+bin/
+tmp/
+.DS_Store
+.idea/
+.vscode/
