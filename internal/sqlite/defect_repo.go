@@ -127,10 +127,12 @@ func (r *Repos) OpenDefectsByWindow(ctx context.Context, windowID int64) ([]doma
 	return items, rows.Err()
 }
 
-// OverdueDefects 查询超过升级时限的未关闭缺陷。
+// OverdueDefects 查询超过升级时限（due_at 严格小于当前时刻）的未关闭缺陷。
+// due_at 恰好等于扫描时刻时，现场仍处于最后一刻处理窗口，不应升级；
+// 与 OverdueBlockades、ExpiredPermits 的边界语义保持一致，使用严格小于。
 func (r *Repos) OverdueDefects(ctx context.Context, nowMs int64) ([]domain.Defect, error) {
 	rows, err := r.q.QueryContext(ctx,
-		`SELECT `+defectCols+` FROM defects WHERE status != ? AND due_at <= ? ORDER BY id ASC`,
+		`SELECT `+defectCols+` FROM defects WHERE status != ? AND due_at < ? ORDER BY id ASC`,
 		domain.DefectStatusClosed, nowMs)
 	if err != nil {
 		return nil, err
