@@ -169,6 +169,60 @@ func TestScanPermitExpiry(t *testing.T) {
 	}
 }
 
+// TestScanPermitExpiryBoundary 许可 expires_at 恰好等于扫描时刻时仍视为有效。
+// 边界相等（expires_at == now）应留给有效许可查询：到期扫描器不得将其提前列入处理队列，
+// 同时有效许可查询必须仍然收录该窗口。
+func TestScanPermitExpiryBoundary(t *testing.T) {
+	db, clk, _, svc := newDeps(t)
+	ctx := context.Background()
+	win, _, g := buildActiveChain(t, db, clk, svc)
+	grp, err := svc.CreateWorkGroup(ctx, win.ID, "组1", "李四", []string{"李四"})
+	if err != nil {
+		t.Fatalf("建组失败: %v", err)
+	}
+	if _, _, err := svc.CheckIn(ctx, grp.ID, "李四"); err != nil {
+		t.Fatalf("签到失败: %v", err)
+	}
+	if err := svc.FinishWorkGroup(ctx, grp.ID, grp.Version, "李四"); err != nil {
+		t.Fatalf("完工失败: %v", err)
+	}
+	pr, err := svc.ApplyPowerRequest(ctx, win.ID, "李四")
+	if err != nil {
+		t.Fatalf("送电申请失败: %v", err)
+	}
+	if err := svc.ApprovePowerRequest(ctx, pr.ID, pr.Version, "周八"); err != nil {
+		t.Fatalf("复核失败: %v", err)
+	}
+	permit, err := svc.RemoveGrounding(ctx, g.ID, g.Version, "张三")
+	if err != nil {
+		t.Fatalf("撤除接地失败: %v", err)
+	}
+
+	// 推进到恰好等于 expires_at 的时刻（边界相等）。
+	clk.Set(time.UnixMilli(permit.ExpiresAt))
+	if clk.Now().UnixMilli() != permit.ExpiresAt {
+		t.Fatalf("时钟未对齐到 expires_at: got %d want %d", clk.Now().UnixMilli(), permit.ExpiresAt)
+	}
+
+	// 到期扫描器此时不应把许可列入处理队列，状态须保持 issued。
+	if err := jobs.ScanPermitExpiry(ctx, &jobs.Deps{DB: db, Clock: clk}); err != nil {
+		t.Fatalf("扫描失败: %v", err)
+	}
+	p2, _ := db.Repos().GetPermit(ctx, permit.ID)
+	if p2.Status != domain.PermitStatusIssued {
+		t.Fatalf("边界相等时许可应仍为 issued，实际 %s", p2.Status)
+	}
+
+	// 有效许可查询仍须收录该窗口（边界归有效侧）。
+	valid, err := db.Repos().ValidPermitWindowIDs(ctx, clk.Now().UnixMilli())
+	if err != nil {
+		t.Fatalf("查询有效许可失败: %v", err)
+	}
+	if !valid[win.ID] {
+		t.Fatal("边界相等时窗口仍应被有效许可查询收录")
+	}
+}
+
 // TestScanWindowExpiring 天窗临期扫描去重。
 func TestScanWindowExpiring(t *testing.T) {
 	db, clk, _, svc := newDeps(t)

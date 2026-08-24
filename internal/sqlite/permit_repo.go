@@ -114,9 +114,11 @@ func (r *Repos) ExpirePermit(ctx context.Context, id int64, now int64) error {
 }
 
 // ExpiredPermits 查询已过期但仍为 issued 的许可。
+// 边界 expires_at == now 视为尚未真正过期，归有效许可查询（>=），
+// 此处使用严格 < 避免同一许可在同一时刻被到期扫描与有效许可查询同时收录。
 func (r *Repos) ExpiredPermits(ctx context.Context, nowMs int64) ([]domain.Permit, error) {
 	rows, err := r.q.QueryContext(ctx,
-		`SELECT `+permitCols+` FROM permits WHERE status = ? AND expires_at <= ? ORDER BY id ASC`,
+		`SELECT `+permitCols+` FROM permits WHERE status = ? AND expires_at < ? ORDER BY id ASC`,
 		domain.PermitStatusIssued, nowMs)
 	if err != nil {
 		return nil, err
@@ -134,6 +136,7 @@ func (r *Repos) ExpiredPermits(ctx context.Context, nowMs int64) ([]domain.Permi
 }
 
 // ValidPermitWindowIDs 查询持有有效（issued 且未过期）许可的窗口 id 集合。
+// 边界 expires_at == now 仍属有效（>=），与到期扫描的严格 < 对齐，保证两者边界一致。
 func (r *Repos) ValidPermitWindowIDs(ctx context.Context, nowMs int64) (map[int64]bool, error) {
 	rows, err := r.q.QueryContext(ctx,
 		`SELECT window_id FROM permits WHERE status = ? AND expires_at >= ?`,
