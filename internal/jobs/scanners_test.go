@@ -2,6 +2,7 @@ package jobs_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -107,6 +108,89 @@ func TestScanBlockadeTimeout(t *testing.T) {
 	exists, _ := db.Repos().NotificationExists(ctx, domain.JobTypeBlockadeTimeout, domain.EntityBlockade, b.ID)
 	if !exists {
 		t.Fatal("应产生封锁超时告警")
+	}
+}
+
+// countTimeoutAudits 统计某封锁的 timeout 审计条数。
+func countTimeoutAudits(t *testing.T, db *sqlite.DB, blockadeID int64) int {
+	t.Helper()
+	audits, err := db.Repos().ListAudits(context.Background(), sqlite.AuditFilter{
+		Entity: domain.EntityBlockade, EntityID: blockadeID,
+	}, 0, 100)
+	if err != nil {
+		t.Fatalf("查询审计失败: %v", err)
+	}
+	n := 0
+	for _, a := range audits {
+		if a.Action == "timeout" {
+			n++
+		}
+	}
+	return n
+}
+
+// countTimeoutNotifications 统计某封锁的封锁超时告警条数。
+func countTimeoutNotifications(t *testing.T, db *sqlite.DB, blockadeID int64) int {
+	t.Helper()
+	notes, err := db.Repos().ListNotifications(context.Background(), domain.JobTypeBlockadeTimeout, 0, 100)
+	if err != nil {
+		t.Fatalf("查询告警失败: %v", err)
+	}
+	n := 0
+	for _, nt := range notes {
+		if nt.RefEntity == domain.EntityBlockade && nt.RefID == blockadeID {
+			n++
+		}
+	}
+	return n
+}
+
+// TestScanBlockadeTimeoutIdempotent 重复扫描同一已置超时的封锁必须保持幂等：
+// 不再递增版本、不再写审计、不再重复告警。底层 MarkBlockadeTimeout 对已标记记录应返回版本冲突。
+func TestScanBlockadeTimeoutIdempotent(t *testing.T) {
+	db, clk, _, svc := newDeps(t)
+	ctx := context.Background()
+	_, b, _ := buildActiveChain(t, db, clk, svc)
+
+	// 推进到超过解除期限后首次扫描：置超时标记、写一条审计、写一条告警。
+	clk.Advance(3 * time.Hour)
+	deps := &jobs.Deps{DB: db, Clock: clk}
+	if err := jobs.ScanBlockadeTimeout(ctx, deps); err != nil {
+		t.Fatalf("首次扫描失败: %v", err)
+	}
+	b1, _ := db.Repos().GetBlockade(ctx, b.ID)
+	if !b1.TimeoutFlag {
+		t.Fatal("首次扫描后应置超时标记")
+	}
+	if audits := countTimeoutAudits(t, db, b.ID); audits != 1 {
+		t.Fatalf("首次扫描应写 1 条 timeout 审计，实际 %d 条", audits)
+	}
+	if notes := countTimeoutNotifications(t, db, b.ID); notes != 1 {
+		t.Fatalf("首次扫描应写 1 条超时告警，实际 %d 条", notes)
+	}
+
+	// 第二次重复扫描同一已标记封锁：必须幂等，不产生任何副作用。
+	if err := jobs.ScanBlockadeTimeout(ctx, deps); err != nil {
+		t.Fatalf("重复扫描不应返回错误，实际 %v", err)
+	}
+	b2, _ := db.Repos().GetBlockade(ctx, b.ID)
+	if b2.Version != b1.Version {
+		t.Fatalf("重复扫描不应递增版本，期望 %d 实际 %d", b1.Version, b2.Version)
+	}
+	if b2.UpdatedAt != b1.UpdatedAt {
+		t.Fatalf("重复扫描不应更新 updated_at，期望 %d 实际 %d", b1.UpdatedAt, b2.UpdatedAt)
+	}
+	if audits := countTimeoutAudits(t, db, b.ID); audits != 1 {
+		t.Fatalf("重复扫描不应新增 timeout 审计，期望 1 实际 %d 条", audits)
+	}
+	if notes := countTimeoutNotifications(t, db, b.ID); notes != 1 {
+		t.Fatalf("重复扫描不应新增告警，期望 1 实际 %d 条", notes)
+	}
+
+	// 底层仓储：对已置超时标记的封锁再次置超时应返回版本冲突。
+	err := db.Repos().MarkBlockadeTimeout(ctx, b.ID, clk.Now().UnixMilli())
+	if !errors.Is(err, sqlite.ErrVersionConflict) {
+		t.Fatalf("已标记封锁再次置超时应返回 ErrVersionConflict，实际 %v", err)
 	}
 }
 

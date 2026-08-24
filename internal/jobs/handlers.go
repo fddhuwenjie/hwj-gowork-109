@@ -3,6 +3,7 @@ package jobs
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	"hwj-gowork-109/internal/audit"
@@ -43,6 +44,9 @@ func ScanWindowExpiring(horizonMs int64) Scanner {
 }
 
 // ScanBlockadeTimeout 封锁超时扫描：超过解除期限的封锁置超时标记、写审计并告警。
+// 对同一封锁的重复扫描保持幂等：若在并发扫描或重启恢复等情形下该封锁已被置超时标记，
+// MarkBlockadeTimeout 返回 ErrVersionConflict，此处视为已处理并跳过，
+// 不再递增版本、不再写审计、不再重复告警。
 func ScanBlockadeTimeout(ctx context.Context, d *Deps) error {
 	now := clock.Millis(d.Clock)
 	items, err := d.DB.Repos().OverdueBlockades(ctx, now)
@@ -52,6 +56,7 @@ func ScanBlockadeTimeout(ctx context.Context, d *Deps) error {
 	for _, b := range items {
 		err := d.DB.WithinTx(ctx, func(tx *sqlite.Repos) error {
 			if err := tx.MarkBlockadeTimeout(ctx, b.ID, now); err != nil {
+				// 已被置超时标记：保持幂等，事务回滚后跳过后续副作用。
 				return err
 			}
 			if err := audit.Record(ctx, tx, domain.EntityBlockade, b.ID, "timeout", "system", b, nil, now); err != nil {
@@ -64,6 +69,10 @@ func ScanBlockadeTimeout(ctx context.Context, d *Deps) error {
 			})
 		})
 		if err != nil {
+			// 版本冲突意味着封锁已被（并发地）置超时，属预期幂等结果，跳过该封锁。
+			if errors.Is(err, sqlite.ErrVersionConflict) {
+				continue
+			}
 			return err
 		}
 	}

@@ -134,10 +134,12 @@ func (r *Repos) OverdueBlockades(ctx context.Context, nowMs int64) ([]domain.Blo
 	return items, rows.Err()
 }
 
-// MarkBlockadeTimeout 置超时标记。
+// MarkBlockadeTimeout 置超时标记（幂等）。
+// 仅当 timeout_flag = 0 时更新；对已置超时的封锁再次调用返回 ErrVersionConflict，
+// 保证后台重复扫描不会递增版本号或重复写审计/告警。
 func (r *Repos) MarkBlockadeTimeout(ctx context.Context, id int64, now int64) error {
 	return execUpdate(ctx, r.q,
 		`UPDATE blockades SET timeout_flag = 1, version = version + 1, updated_at = ?
-		 WHERE id = ?`,
+		 WHERE id = ? AND timeout_flag = 0`,
 		now, id)
 }
