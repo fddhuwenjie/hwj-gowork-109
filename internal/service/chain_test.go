@@ -310,3 +310,43 @@ func (e *testEnv) scaffoldIDs(t *testing.T) (lineID, sectionID, zoneID, planID i
 	}
 	return 0, 0, 0, plans[0].ID
 }
+
+// TestQueryUnopenedSectionsBoundary 验证待开通提醒查询窗口为闭区间：
+// 天窗结束时刻恰好等于当前时刻时仍应被列入待开通提醒。
+func TestQueryUnopenedSectionsBoundary(t *testing.T) {
+	e := newTestEnv(t)
+	_, sectionID, zoneID, planID := e.scaffold(t)
+
+	// 构造一个已批准、尚未签发许可的窗口，并推进时钟使其 EndAt 恰等于当前时刻。
+	win := e.grantedWindow(t, planID, zoneID) // start=now+1h, end=now+3h
+	_ = sectionID
+	endAt := win.EndAt
+	e.clk.Set(time.UnixMilli(endAt))
+
+	// 当前时刻等于 EndAt：闭区间下界，窗口仍应被列入待开通提醒。
+	items, err := e.svc.QueryUnopenedSections(e.ctx, 120)
+	if err != nil {
+		t.Fatalf("查询待开通区间失败: %v", err)
+	}
+	found := false
+	for _, it := range items {
+		if it.WindowID == win.ID {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("EndAt==now 的窗口应列入待开通提醒，实际 %v", items)
+	}
+
+	// 越过结束时刻 1 毫秒后，窗口退出查询窗口，不应再被列入。
+	e.clk.Set(time.UnixMilli(endAt + 1))
+	items, err = e.svc.QueryUnopenedSections(e.ctx, 120)
+	if err != nil {
+		t.Fatalf("查询待开通区间失败: %v", err)
+	}
+	for _, it := range items {
+		if it.WindowID == win.ID {
+			t.Fatalf("EndAt<now 的窗口不应再列入待开通提醒，实际 %v", items)
+		}
+	}
+}

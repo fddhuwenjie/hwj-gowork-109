@@ -157,13 +157,13 @@ func (r *Repos) TransitionWindow(ctx context.Context, id, version int64, from, t
 		to, now, id, version, from)
 }
 
-// ExpiringWindows 查询处于进行中且 end_at 处于 [now, horizon] 的窗口。
+// ExpiringWindows 查询处于进行中且 end_at 处于闭区间 [nowMs, horizonMs] 的窗口。
+// 结束时刻恰等于当前时刻（end_at == nowMs）仍属于查询窗口，保持闭区间。
 func (r *Repos) ExpiringWindows(ctx context.Context, nowMs, horizonMs int64) ([]domain.Window, error) {
-	queryNow := nowMs
 	rows, err := r.q.QueryContext(ctx,
 		`SELECT `+windowCols+` FROM windows
 		 WHERE status IN (?, ?) AND end_at >= ? AND end_at <= ? ORDER BY id ASC`,
-		domain.WindowStatusGranted, domain.WindowStatusActive, queryNow, horizonMs)
+		domain.WindowStatusGranted, domain.WindowStatusActive, nowMs, horizonMs)
 	if err != nil {
 		return nil, err
 	}

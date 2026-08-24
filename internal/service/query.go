@@ -19,10 +19,11 @@ type UnopenedSection struct {
 }
 
 // QueryUnopenedSections 查询窗口即将结束（within 分钟内）但仍未取得有效许可的区间。
+// 查询窗口为闭区间 [now, now+within]：结束时刻恰等于当前时刻的窗口仍列入待开通提醒。
 func (s *Service) QueryUnopenedSections(ctx context.Context, withinMinutes int64) ([]UnopenedSection, error) {
 	now := s.now()
 	horizon := now + withinMinutes*60*1000
-	wins, err := s.db.Repos().ExpiringWindows(ctx, 0, horizon)
+	wins, err := s.db.Repos().ExpiringWindows(ctx, now, horizon)
 	if err != nil {
 		return nil, mapErr(err)
 	}
@@ -32,7 +33,8 @@ func (s *Service) QueryUnopenedSections(ctx context.Context, withinMinutes int64
 	}
 	out := []UnopenedSection{}
 	for _, w := range wins {
-		if w.EndAt <= now {
+		// ExpiringWindows 已按闭区间 [now, horizon] 过滤，此处仅排除已结束于当前时刻之前的窗口。
+		if w.EndAt < now {
 			continue
 		}
 		if validPermits[w.ID] {
