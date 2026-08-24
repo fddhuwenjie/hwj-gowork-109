@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>接触网检修封锁与送电开通控制台</title>
+  <link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+  <header class="topbar">
+    <h1>接触网检修封锁与送电开通控制台</h1>
+    <span id="health" class="badge badge-unknown">检测中</span>
+  </header>
+
+  <nav class="tabs">
+    <button class="tab active" data-tab="windows">天窗编排</button>
+    <button class="tab" data-tab="blockades">封锁状态</button>
+    <button class="tab" data-tab="defects">缺陷复测</button>
+    <button class="tab" data-tab="risk">送电风险查询</button>
+  </nav>
+
+  <main>
+    <!-- 天窗编排 -->
+    <section id="tab-windows" class="panel active">
+      <div class="panel-head">
+        <h2>天窗窗口</h2>
+        <div class="filters">
+          <select id="win-status">
+            <option value="">全部状态</option>
+            <option value="applied">已申请</option>
+            <option value="granted">已批准</option>
+            <option value="active">作业中</option>
+            <option value="closed">已关闭</option>
+            <option value="cancelled">已取消</option>
+            <option value="rejected">已驳回</option>
+          </select>
+          <button id="win-refresh">刷新</button>
+        </div>
+      </div>
+      <form id="win-apply-form" class="inline-form">
+        <input name="plan_id" type="number" placeholder="计划ID" required>
+        <input name="zone_id" type="number" placeholder="分区ID" required>
+        <input name="start_at" type="number" placeholder="开始(ms)" required>
+        <input name="end_at" type="number" placeholder="结束(ms)" required>
+        <button type="submit">申请窗口</button>
+      </form>
+      <table>
+        <thead>
+          <tr><th>ID</th><th>计划</th><th>分区</th><th>开始</th><th>结束</th><th>状态</th><th>邻线</th><th>版本</th><th>操作</th></tr>
+        </thead>
+        <tbody id="win-tbody"></tbody>
+      </table>
+      <div class="pager">
+        <button id="win-prev">上一页</button>
+        <button id="win-next">下一页</button>
+      </div>
+    </section>
+
+    <!-- 封锁状态 -->
+    <section id="tab-blockades" class="panel">
+      <div class="panel-head">
+        <h2>封锁与接地</h2>
+        <button id="blk-refresh">刷新</button>
+      </div>
+      <h3>封锁命令</h3>
+      <table>
+        <thead>
+          <tr><th>ID</th><th>窗口</th><th>分区</th><th>命令号</th><th>区段</th><th>状态</th><th>超时</th><th>解除期限</th></tr>
+        </thead>
+        <tbody id="blk-tbody"></tbody>
+      </table>
+      <h3>验电接地</h3>
+      <table>
+        <thead>
+          <tr><th>ID</th><th>封锁</th><th>验电人</th><th>有效期至</th><th>状态</th><th>区段</th></tr>
+        </thead>
+        <tbody id="gnd-tbody"></tbody>
+      </table>
+    </section>
+
+    <!-- 缺陷复测 -->
+    <section id="tab-defects" class="panel">
+      <div class="panel-head">
+        <h2>缺陷与复测</h2>
+        <div class="filters">
+          <select id="def-status">
+            <option value="">全部状态</option>
+            <option value="open">未处理</option>
+            <option value="processing">处理中</option>
+            <option value="closed">已关闭</option>
+          </select>
+          <button id="def-refresh">刷新</button>
+        </div>
+      </div>
+      <table>
+        <thead>
+          <tr><th>ID</th><th>窗口</th><th>设备</th><th>标题</th><th>等级</th><th>状态</th><th>升级次数</th><th>复测</th></tr>
+        </thead>
+        <tbody id="def-tbody"></tbody>
+      </table>
+      <h3>复测记录</h3>
+      <table>
+        <thead>
+          <tr><th>ID</th><th>缺陷</th><th>结果</th><th>结论</th><th>复测人</th><th>验收</th><th>迟到</th></tr>
+        </thead>
+        <tbody id="ret-tbody"></tbody>
+      </table>
+    </section>
+
+    <!-- 送电风险查询 -->
+    <section id="tab-risk" class="panel">
+      <div class="panel-head">
+        <h2>送电风险查询</h2>
+        <button id="risk-refresh">刷新</button>
+      </div>
+      <div class="risk-grid">
+        <div class="risk-card">
+          <h3>临近发车仍未开通区间</h3>
+          <ul id="risk-unopened"></ul>
+        </div>
+        <div class="risk-card">
+          <h3>供电分区冲突</h3>
+          <ul id="risk-conflicts"></ul>
+        </div>
+        <div class="risk-card">
+          <h3>重复缺陷趋势（30天）</h3>
+          <ul id="risk-trends"></ul>
+        </div>
+        <div class="risk-card">
+          <h3>接地措施即将失效</h3>
+          <ul id="risk-grounding"></ul>
+        </div>
+        <div class="risk-card wide">
+          <h3>开通前置条件缺口</h3>
+          <form id="gap-form" class="inline-form">
+            <input name="window_id" type="number" placeholder="窗口ID" required>
+            <button type="submit">查询缺口</button>
+          </form>
+          <ul id="risk-gaps"></ul>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div id="toast" class="toast hidden"></div>
+  <script src="/static/app.js"></script>
+</body>
+</html>
