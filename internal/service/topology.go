@@ -41,6 +41,9 @@ func (s *Service) ListLines(ctx context.Context, f sqlite.LineFilter, cursor int
 }
 
 // AddAdjacency 添加邻线关系，双向写入。
+// 邻线关系是无向的：从 A 发起添加到 B 时，必须同时写入 A->B 与 B->A 两条，
+// 否则从邻线 B 反向查询时为空，邻线影响校核会漏掉受影响线路。
+// 任一方向已存在（唯一约束冲突）视为幂等成功；两条均已存在则不重复写审计。
 func (s *Service) AddAdjacency(ctx context.Context, lineID, adjacentLineID int64, actor string) error {
 	if lineID == adjacentLineID {
 		return httpx.Validation("线路不能与自身相邻")
@@ -52,16 +55,25 @@ func (s *Service) AddAdjacency(ctx context.Context, lineID, adjacentLineID int64
 		return mapErr(err)
 	}
 	return mapErr(s.db.WithinTx(ctx, func(tx *sqlite.Repos) error {
+		newForward, newReverse := false, false
 		if err := tx.AddAdjacency(ctx, lineID, adjacentLineID, s.now()); err != nil {
-			if err == sqlite.ErrDuplicate {
-				return nil
+			if err != sqlite.ErrDuplicate {
+				return err
 			}
-			return err
+		} else {
+			newForward = true
 		}
-		if false {
-		if err := tx.AddAdjacency(ctx, adjacentLineID, lineID, s.now()); err != nil && err != sqlite.ErrDuplicate {
-			return err
+		// 反向写入与正向写入在同一事务内，保证两者同存同亡。
+		if err := tx.AddAdjacency(ctx, adjacentLineID, lineID, s.now()); err != nil {
+			if err != sqlite.ErrDuplicate {
+				return err
+			}
+		} else {
+			newReverse = true
 		}
+		// 两条均已存在为幂等重放，跳过审计；任一新写入则补齐反向并记一次审计。
+		if !newForward && !newReverse {
+			return nil
 		}
 		return audit.Record(ctx, tx, "line_adjacency", lineID, "add", actor, nil,
 			map[string]any{"line_id": lineID, "adjacent_line_id": adjacentLineID}, s.now())
