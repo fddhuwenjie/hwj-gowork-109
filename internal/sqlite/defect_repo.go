@@ -162,11 +162,11 @@ type DefectTrendRow struct {
 	Count    int    `json:"count"`
 }
 
-// DefectTrends 按设备与等级聚合指定时间之后的缺陷数量。
+// DefectTrends 按设备与等级聚合指定时间起（闭区间，与其他时间查询一致）的缺陷数量。
 func (r *Repos) DefectTrends(ctx context.Context, sinceMs int64) ([]DefectTrendRow, error) {
 	rows, err := r.q.QueryContext(ctx,
 		`SELECT device_id, level, COUNT(*) FROM defects
-		 WHERE found_at > ? GROUP BY device_id, level HAVING COUNT(*) > 0
+		 WHERE found_at >= ? GROUP BY device_id, level HAVING COUNT(*) > 0
 		 ORDER BY COUNT(*) DESC, device_id ASC`, sinceMs)
 	if err != nil {
 		return nil, err
