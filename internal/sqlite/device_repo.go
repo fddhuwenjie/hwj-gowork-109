@@ -63,7 +63,7 @@ func (r *Repos) ListDevices(ctx context.Context, f DeviceFilter, cursor int64, l
 	}
 	if f.Status != "" {
 		where = append(where, "status = ?")
-		args = append(args, domain.DeviceStatusInService)
+		args = append(args, f.Status)
 	}
 	items := []domain.Device{}
 	err := listQuery(ctx, r.q, `SELECT `+deviceCols+` FROM devices`,

@@ -310,3 +310,63 @@ func (e *testEnv) scaffoldIDs(t *testing.T) (lineID, sectionID, zoneID, planID i
 	}
 	return 0, 0, 0, plans[0].ID
 }
+
+// TestDeviceListFilterByDisabled 验证按 disabled 状态筛选设备时只返回停用设备，
+// 不混入在用设备——停用审计台账必须能准确列出待处理对象。
+func TestDeviceListFilterByDisabled(t *testing.T) {
+	e := newTestEnv(t)
+	_, sectionID, zoneID, _ := e.scaffold(t)
+
+	// 登记 3 台设备：dev1/dev2 将被停用，dev3 保持 in_service。
+	dev1, err := e.svc.CreateDevice(e.ctx, zoneID, sectionID, "分段绝缘器", "FD-01", "分段绝缘器-1")
+	if err != nil {
+		t.Fatalf("登记设备1失败: %v", err)
+	}
+	dev2, err := e.svc.CreateDevice(e.ctx, zoneID, sectionID, "分段绝缘器", "FD-02", "分段绝缘器-2")
+	if err != nil {
+		t.Fatalf("登记设备2失败: %v", err)
+	}
+	if _, err := e.svc.CreateDevice(e.ctx, zoneID, sectionID, "隔离开关", "QS-01", "隔离开关-1"); err != nil {
+		t.Fatalf("登记设备3失败: %v", err)
+	}
+
+	// 停用 dev1、dev2。
+	if err := e.svc.DisableDevice(e.ctx, dev1.ID, dev1.Version, "绝缘老化", "检修员"); err != nil {
+		t.Fatalf("停用设备1失败: %v", err)
+	}
+	if err := e.svc.DisableDevice(e.ctx, dev2.ID, dev2.Version, "机械损伤", "检修员"); err != nil {
+		t.Fatalf("停用设备2失败: %v", err)
+	}
+
+	// 按 disabled 筛选：必须只返回停用设备，不得包含在用设备。
+	items, err := e.svc.ListDevices(e.ctx, sqlite.DeviceFilter{Status: domain.DeviceStatusDisabled}, 0, 50)
+	if err != nil {
+		t.Fatalf("按 disabled 查询设备失败: %v", err)
+	}
+	if len(items) != 2 {
+		t.Fatalf("停用审计台账应列出 2 台待处理停用设备，实际 %d 台", len(items))
+	}
+	for _, d := range items {
+		if d.Status != domain.DeviceStatusDisabled {
+			t.Fatalf("按 disabled 筛选返回了非停用设备: id=%d status=%s", d.ID, d.Status)
+		}
+	}
+
+	// 反向校验：按 in_service 筛选应只返回 1 台在用设备。
+	inSvc, err := e.svc.ListDevices(e.ctx, sqlite.DeviceFilter{Status: domain.DeviceStatusInService}, 0, 50)
+	if err != nil {
+		t.Fatalf("按 in_service 查询设备失败: %v", err)
+	}
+	if len(inSvc) != 1 || inSvc[0].Status != domain.DeviceStatusInService {
+		t.Fatalf("按 in_service 筛选应仅返回 1 台在用设备，实际 %+v", inSvc)
+	}
+
+	// 不带状态条件时应返回全部 3 台。
+	all, err := e.svc.ListDevices(e.ctx, sqlite.DeviceFilter{}, 0, 50)
+	if err != nil {
+		t.Fatalf("查询全部设备失败: %v", err)
+	}
+	if len(all) != 3 {
+		t.Fatalf("不带状态筛选应返回全部 3 台设备，实际 %d 台", len(all))
+	}
+}
