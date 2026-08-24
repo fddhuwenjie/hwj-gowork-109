@@ -114,6 +114,7 @@ func (r *Repos) ExpirePermit(ctx context.Context, id int64, now int64) error {
 }
 
 // ExpiredPermits 查询已过期但仍为 issued 的许可。
+// 到期瞬间尚属有效区间，故采用严格小于：expires_at < now 视为已过期。
 func (r *Repos) ExpiredPermits(ctx context.Context, nowMs int64) ([]domain.Permit, error) {
 	rows, err := r.q.QueryContext(ctx,
 		`SELECT `+permitCols+` FROM permits WHERE status = ? AND expires_at < ? ORDER BY id ASC`,
@@ -134,9 +135,13 @@ func (r *Repos) ExpiredPermits(ctx context.Context, nowMs int64) ([]domain.Permi
 }
 
 // ValidPermitWindowIDs 查询持有有效（issued 且未过期）许可的窗口 id 集合。
+// 到期瞬间仍属有效区间 [issued_at, expires_at]，故采用闭区间：expires_at >= now 视为有效，
+// 与 ExpiredPermits 的 expires_at < now（到期瞬间尚未过期）互补、且与窗口 end_at >= now、
+// 接地 valid_until >= now 的闭区间边界保持一致。
+// 避免许可到期瞬间 == 天窗结束瞬间时窗口仍视为进行中、许可却被视为失效的边界不一致。
 func (r *Repos) ValidPermitWindowIDs(ctx context.Context, nowMs int64) (map[int64]bool, error) {
 	rows, err := r.q.QueryContext(ctx,
-		`SELECT window_id FROM permits WHERE status = ? AND expires_at > ?`,
+		`SELECT window_id FROM permits WHERE status = ? AND expires_at >= ?`,
 		domain.PermitStatusIssued, nowMs)
 	if err != nil {
 		return nil, err
