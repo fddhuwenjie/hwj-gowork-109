@@ -94,11 +94,13 @@ func (r *Repos) ListGroundings(ctx context.Context, f GroundingFilter, cursor in
 }
 
 // ExtendGrounding 接地续期（乐观锁）。
+// WHERE 同时校验 version，保证携带旧版本的并发续期不覆盖前一个有效期，
+// 不匹配时 0 行受影响，由 execUpdate 判定为 ErrVersionConflict。
 func (r *Repos) ExtendGrounding(ctx context.Context, id, version, validUntil, now int64) error {
 	return execUpdate(ctx, r.q,
 		`UPDATE groundings SET valid_until = ?, version = version + 1, updated_at = ?
-		 WHERE id = ? AND status = ?`,
-		validUntil, now, id, domain.GroundingStatusConfirmed)
+		 WHERE id = ? AND version = ? AND status = ?`,
+		validUntil, now, id, version, domain.GroundingStatusConfirmed)
 }
 
 // RemoveGrounding 撤除接地（乐观锁）。

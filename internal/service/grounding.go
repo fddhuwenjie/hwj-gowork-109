@@ -92,14 +92,16 @@ func (s *Service) ListGroundings(ctx context.Context, f sqlite.GroundingFilter, 
 	return items, nil
 }
 
-// ExtendGrounding 接地续期。
+// ExtendGrounding 接地续期（乐观锁）。
+// 必须保留乐观锁条件：携带旧版本的并发续期不得覆盖前一个有效期，
+// 否则会用过期 before 快照写入审计，抹掉现场审计上下文。
 func (s *Service) ExtendGrounding(ctx context.Context, id, version, validUntil int64, actor string) error {
 	return mapErr(s.db.WithinTx(ctx, func(tx *sqlite.Repos) error {
 		g, err := tx.GetGrounding(ctx, id)
 		if err != nil {
 			return err
 		}
-		if g.Version != version && g.Status == domain.GroundingStatusRemoved {
+		if g.Version != version {
 			return sqlite.ErrVersionConflict
 		}
 		if _, err := domain.CheckTransition(domain.EntityGrounding, g.Status, "extend"); err != nil {
