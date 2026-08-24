@@ -148,11 +148,13 @@ func (r *Repos) OverdueDefects(ctx context.Context, nowMs int64) ([]domain.Defec
 }
 
 // EscalateDefect 缺陷升级：等级提升、升级次数加一、时限顺延。
+// 所有未关闭状态（open/processing）均可升级，与 OverdueDefects 选择范围保持一致。
 func (r *Repos) EscalateDefect(ctx context.Context, id int64, newLevel string, nextDueAt, now int64) error {
 	return execUpdate(ctx, r.q,
 		`UPDATE defects SET level = ?, escalations = escalations + 1, due_at = ?, version = version + 1, updated_at = ?
-		 WHERE id = ? AND status = ?`,
-		newLevel, nextDueAt, now, id, domain.DefectStatusOpen)
+		 WHERE id = ? AND status IN (?, ?)`,
+		newLevel, nextDueAt, now, id,
+		domain.DefectStatusOpen, domain.DefectStatusProcessing)
 }
 
 // DefectTrendRow 重复缺陷趋势聚合行。

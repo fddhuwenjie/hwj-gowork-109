@@ -131,6 +131,43 @@ func TestScanDefectEscalation(t *testing.T) {
 	}
 }
 
+// TestScanDefectEscalationProcessing 处理中缺陷超过时限也应升级。
+// 业务规则（docs/state-machines.md）：open/processing 均允许升级。
+func TestScanDefectEscalationProcessing(t *testing.T) {
+	db, clk, _, svc := newDeps(t)
+	ctx := context.Background()
+	win, _, _ := buildActiveChain(t, db, clk, svc)
+	secID := int64(1)
+	d, err := svc.CreateDefect(ctx, win.ID, 0, secID, "绝缘子破损", "low", "", "王五")
+	if err != nil {
+		t.Fatalf("登记缺陷失败: %v", err)
+	}
+	// 开始处理：open → processing。缺陷已开始处理但尚未关闭。
+	if err := svc.StartDefect(ctx, d.ID, d.Version, "王五"); err != nil {
+		t.Fatalf("缺陷开始处理失败: %v", err)
+	}
+	d, _ = db.Repos().GetDefect(ctx, d.ID)
+	if d.Status != domain.DefectStatusProcessing {
+		t.Fatalf("缺陷应为 processing，实际 %s", d.Status)
+	}
+	// 超过升级时限（1 小时）。
+	clk.Advance(2 * time.Hour)
+	if err := jobs.ScanDefectEscalation(1)(ctx, &jobs.Deps{DB: db, Clock: clk}); err != nil {
+		t.Fatalf("扫描失败: %v", err)
+	}
+	d2, _ := db.Repos().GetDefect(ctx, d.ID)
+	if d2.Level != domain.DefectLevelMedium || d2.Escalations != 1 {
+		t.Fatalf("处理中缺陷应升级为 medium 且次数为 1，实际 %s/%d", d2.Level, d2.Escalations)
+	}
+	if d2.Status != domain.DefectStatusProcessing {
+		t.Fatalf("升级不应改变处理状态，实际 %s", d2.Status)
+	}
+	exists, _ := db.Repos().NotificationExists(ctx, domain.JobTypeDefectEscalation, domain.EntityDefect, d.ID)
+	if !exists {
+		t.Fatal("升级应产生缺陷告警")
+	}
+}
+
 // TestScanPermitExpiry 许可到期扫描。
 func TestScanPermitExpiry(t *testing.T) {
 	db, clk, _, svc := newDeps(t)
