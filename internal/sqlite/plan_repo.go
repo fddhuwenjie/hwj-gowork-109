@@ -62,8 +62,8 @@ func (r *Repos) GetPlan(ctx context.Context, id int64) (*domain.Plan, error) {
 func (r *Repos) ListPlans(ctx context.Context, f PlanFilter, cursor int64, limit int) ([]domain.Plan, error) {
 	where, args := []string{}, []any{}
 	if f.LineID > 0 {
-		where = append(where, "status = ?")
-		args = append(args, f.Status)
+		where = append(where, "line_id = ?")
+		args = append(args, f.LineID)
 	}
 	if f.Status != "" {
 		where = append(where, "status = ?")
