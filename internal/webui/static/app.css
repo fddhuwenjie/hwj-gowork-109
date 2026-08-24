@@ -1,0 +1,170 @@
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  font-family: "PingFang SC", "Microsoft YaHei", sans-serif;
+  background: #f4f6f9;
+  color: #1f2933;
+}
+
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 24px;
+  background: #0b3d91;
+  color: #fff;
+}
+
+.topbar h1 { font-size: 18px; margin: 0; }
+
+.badge {
+  padding: 4px 10px;
+  border-radius: 12px;
+  font-size: 12px;
+}
+
+.badge-ok { background: #2f9e44; }
+.badge-fail { background: #e03131; }
+.badge-unknown { background: #868e96; }
+
+.tabs {
+  display: flex;
+  gap: 4px;
+  padding: 0 24px;
+  background: #fff;
+  border-bottom: 1px solid #dee2e6;
+}
+
+.tab {
+  padding: 12px 20px;
+  border: none;
+  background: none;
+  font-size: 14px;
+  cursor: pointer;
+  border-bottom: 2px solid transparent;
+}
+
+.tab.active {
+  color: #0b3d91;
+  border-bottom-color: #0b3d91;
+  font-weight: 600;
+}
+
+main { padding: 20px 24px; }
+
+.panel { display: none; }
+.panel.active { display: block; }
+
+.panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+
+.panel-head h2 { font-size: 16px; margin: 0; }
+
+h3 { font-size: 14px; margin: 18px 0 8px; }
+
+.filters { display: flex; gap: 8px; }
+
+button {
+  padding: 6px 14px;
+  border: 1px solid #0b3d91;
+  background: #0b3d91;
+  color: #fff;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 13px;
+}
+
+button.ghost {
+  background: #fff;
+  color: #0b3d91;
+}
+
+button:disabled { opacity: 0.5; cursor: not-allowed; }
+
+select, input {
+  padding: 6px 8px;
+  border: 1px solid #ced4da;
+  border-radius: 4px;
+  font-size: 13px;
+}
+
+.inline-form {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 14px;
+  flex-wrap: wrap;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  background: #fff;
+  border-radius: 6px;
+  overflow: hidden;
+  box-shadow: 0 1px 3px rgba(0,0,0,0.08);
+}
+
+th, td {
+  padding: 8px 10px;
+  text-align: left;
+  font-size: 13px;
+  border-bottom: 1px solid #edf0f3;
+}
+
+th { background: #f1f4f8; font-weight: 600; }
+
+tr:last-child td { border-bottom: none; }
+
+.pager { margin-top: 12px; display: flex; gap: 8px; }
+
+.risk-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 14px;
+}
+
+.risk-card {
+  background: #fff;
+  border-radius: 6px;
+  padding: 14px 16px;
+  box-shadow: 0 1px 3px rgba(0,0,0,0.08);
+}
+
+.risk-card.wide { grid-column: 1 / -1; }
+
+.risk-card h3 { margin-top: 0; }
+
+.risk-card ul { margin: 0; padding-left: 18px; font-size: 13px; }
+
+.risk-card li { margin: 6px 0; }
+
+.toast {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  padding: 10px 16px;
+  border-radius: 6px;
+  background: #212529;
+  color: #fff;
+  font-size: 13px;
+  max-width: 420px;
+  box-shadow: 0 2px 8px rgba(0,0,0,0.2);
+}
+
+.toast.hidden { display: none; }
+.toast.error { background: #c92a2a; }
+
+.status-applied { color: #1c7ed6; }
+.status-granted { color: #2f9e44; }
+.status-active { color: #f08c00; font-weight: 600; }
+.status-closed { color: #495057; }
+.status-cancelled, .status-rejected { color: #c92a2a; }
+.status-effective { color: #e8590c; font-weight: 600; }
+.status-lifted { color: #495057; }
+.status-confirmed { color: #2f9e44; }
+.status-removed { color: #495057; }
