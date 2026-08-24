@@ -271,6 +271,49 @@ func TestOptimisticLock(t *testing.T) {
 	}
 }
 
+// TestCancelPlanBlockedByWindow 计划存在 granted 或 active 天窗窗口时不得取消，
+// 否则窗口仍可被执行，导致计划与窗口状态脱节。
+func TestCancelPlanBlockedByWindow(t *testing.T) {
+	// granted 窗口（已批准未开工）：取消计划应被拒绝。
+	eg := newTestEnv(t)
+	_, _, zoneIDg, planIDg := eg.scaffold(t)
+	eg.grantedWindow(t, planIDg, zoneIDg)
+	pg, _ := eg.svc.GetPlan(eg.ctx, planIDg)
+	if err := eg.svc.CancelPlan(eg.ctx, planIDg, pg.Version, "x"); err == nil {
+		t.Fatal("存在 granted 窗口时取消计划应失败")
+	}
+	// 计划状态保持 approved，未发生半取消。
+	pg, _ = eg.svc.GetPlan(eg.ctx, planIDg)
+	if pg.Status != domain.PlanStatusApproved {
+		t.Fatalf("计划应保持 approved，实际 %s", pg.Status)
+	}
+
+	// active 窗口（作业中）：取消计划应被拒绝。
+	ea := newTestEnv(t)
+	_, sectionID, zoneIDa, planIDa := ea.scaffold(t)
+	ea.activeWindow(t, planIDa, zoneIDa, sectionID)
+	pa, _ := ea.svc.GetPlan(ea.ctx, planIDa)
+	if err := ea.svc.CancelPlan(ea.ctx, planIDa, pa.Version, "x"); err == nil {
+		t.Fatal("存在 active 窗口时取消计划应失败")
+	}
+	pa, _ = ea.svc.GetPlan(ea.ctx, planIDa)
+	if pa.Status != domain.PlanStatusApproved {
+		t.Fatalf("计划应保持 approved，实际 %s", pa.Status)
+	}
+
+	// 反向佐证：仅存在 applied 窗口（未批准）时取消应成功。
+	ea2 := newTestEnv(t)
+	_, _, zoneIDa2, planIDa2 := ea2.scaffold(t)
+	start := ea2.clk.Now().UnixMilli() + 3600_000
+	if _, err := ea2.svc.ApplyWindow(ea2.ctx, planIDa2, zoneIDa2, start, start+7200_000); err != nil {
+		t.Fatalf("申请窗口失败: %v", err)
+	}
+	pa2, _ := ea2.svc.GetPlan(ea2.ctx, planIDa2)
+	if err := ea2.svc.CancelPlan(ea2.ctx, planIDa2, pa2.Version, "x"); err != nil {
+		t.Fatalf("仅存在 applied 窗口时取消应成功: %v", err)
+	}
+}
+
 // TestDeviceDisableAudit 设备停用保留审计。
 func TestDeviceDisableAudit(t *testing.T) {
 	e := newTestEnv(t)

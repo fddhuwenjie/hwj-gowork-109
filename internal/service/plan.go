@@ -117,7 +117,8 @@ func (s *Service) ApprovePlan(ctx context.Context, id, version int64, actor stri
 	return out, nil
 }
 
-// CancelPlan 取消计划；已批准计划存在进行中窗口时拒绝。
+// CancelPlan 取消计划；已批准计划存在 granted 或 active 天窗窗口时拒绝，
+// 以保持计划与窗口状态一致——这类窗口后续仍可被执行，取消后会导致状态悬空。
 func (s *Service) CancelPlan(ctx context.Context, id, version int64, actor string) error {
 	return mapErr(s.db.WithinTx(ctx, func(tx *sqlite.Repos) error {
 		plan, err := tx.GetPlan(ctx, id)
@@ -131,14 +132,15 @@ func (s *Service) CancelPlan(ctx context.Context, id, version int64, actor strin
 			return transitionErr(err)
 		}
 		if plan.Status == domain.PlanStatusApproved {
-			statuses := []string{domain.WindowStatusActive}
-			for _, st := range statuses {
+			// granted（已批准未开工）与 active（作业中）窗口均不得伴随取消计划：
+			// 二者后续均可被执行/推进，若先取消计划则窗口状态与计划状态脱节。
+			for _, st := range []string{domain.WindowStatusGranted, domain.WindowStatusActive} {
 				wins, err := tx.ListWindows(ctx, sqlite.WindowFilter{PlanID: id, Status: st}, 0, 1)
 				if err != nil {
 					return err
 				}
 				if len(wins) > 0 {
-					return httpx.RuleViolation("存在进行中的天窗窗口，计划不得取消")
+					return httpx.RuleViolation("计划存在未取消的天窗窗口，不得取消")
 				}
 			}
 		}

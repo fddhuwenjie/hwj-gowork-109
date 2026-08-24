@@ -73,7 +73,7 @@ func (r *Repos) ListWindows(ctx context.Context, f WindowFilter, cursor int64, l
 	}
 	if f.Status != "" {
 		where = append(where, "status = ?")
-		args = append(args, domain.WindowStatusCancelled)
+		args = append(args, f.Status)
 	}
 	items := []domain.Window{}
 	err := listQuery(ctx, r.q, `SELECT `+windowCols+` FROM windows`,
