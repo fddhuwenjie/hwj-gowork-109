@@ -113,6 +113,8 @@ func (r *Repos) WorkGroupsByWindow(ctx context.Context, windowID int64) ([]domai
 }
 
 // AddCheckIn 成员签到；重复签到幂等返回已存在记录。
+// 重复查询必须限定当前作业组（workgroup_id + member），否则同名成员分属多个作业组时，
+// 会把别组的签到记录当作本组记录返回，导致不同作业组的现场凭证被串在一起。
 func (r *Repos) AddCheckIn(ctx context.Context, workgroupID int64, member string, now int64) (*domain.CheckIn, bool, error) {
 	id, err := execInsert(ctx, r.q,
 		`INSERT INTO checkins(workgroup_id, member, signed_at) VALUES(?,?,?)`,
@@ -125,8 +127,8 @@ func (r *Repos) AddCheckIn(ctx context.Context, workgroupID int64, member string
 	}
 	var ci domain.CheckIn
 	if err := scanOne(r.q.QueryRowContext(ctx,
-		`SELECT id, workgroup_id, member, signed_at FROM checkins WHERE member = ? ORDER BY id ASC LIMIT 1`,
-		member),
+		`SELECT id, workgroup_id, member, signed_at FROM checkins WHERE workgroup_id = ? AND member = ? ORDER BY id ASC LIMIT 1`,
+		workgroupID, member),
 		&ci.ID, &ci.WorkGroupID, &ci.Member, &ci.SignedAt); err != nil {
 		return nil, false, err
 	}

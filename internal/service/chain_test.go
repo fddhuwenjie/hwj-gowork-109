@@ -252,6 +252,75 @@ func TestCheckinGating(t *testing.T) {
 	}
 }
 
+// TestCheckInCrossWorkGroup 同名成员分属两个作业组时，重复签到必须返回当前作业组的记录，
+// 不得串到另一组（否则调用方会把不同作业组的现场凭证串在一起）。
+func TestCheckInCrossWorkGroup(t *testing.T) {
+	e := newTestEnv(t)
+	_, _, zoneID, planID := e.scaffold(t)
+	win := e.grantedWindow(t, planID, zoneID)
+
+	// 两个作业组包含同名成员“王五”。
+	grp1, err := e.svc.CreateWorkGroup(e.ctx, win.ID, "检修一组", "李四", []string{"李四", "王五"})
+	if err != nil {
+		t.Fatalf("组建第一组失败: %v", err)
+	}
+	grp2, err := e.svc.CreateWorkGroup(e.ctx, win.ID, "检修二组", "赵六", []string{"赵六", "王五"})
+	if err != nil {
+		t.Fatalf("组建第二组失败: %v", err)
+	}
+
+	// 第一组“王五”先签到。
+	ci1, created, err := e.svc.CheckIn(e.ctx, grp1.ID, "王五")
+	if err != nil || !created {
+		t.Fatalf("第一组王五首次签到应创建记录, created=%v err=%v", created, err)
+	}
+	if ci1.WorkGroupID != grp1.ID {
+		t.Fatalf("第一组签到记录应归属第一组, 实际 workgroup_id=%d", ci1.WorkGroupID)
+	}
+
+	// 第二组“王五”首次签到：必须创建新记录并归属第二组。
+	ci2, created, err := e.svc.CheckIn(e.ctx, grp2.ID, "王五")
+	if err != nil || !created {
+		t.Fatalf("第二组王五首次签到应创建记录, created=%v err=%v", created, err)
+	}
+	if ci2.WorkGroupID != grp2.ID {
+		t.Fatalf("第二组签到记录应归属第二组, 实际 workgroup_id=%d（串到了第一组 %d）",
+			ci2.WorkGroupID, grp1.ID)
+	}
+	if ci2.ID == ci1.ID {
+		t.Fatalf("第二组签到记录不得复用第一组记录, 两者 id 相同: %d", ci1.ID)
+	}
+
+	// 第二组“王五”重复签到：幂等返回第二组的记录，绝不返回第一组的记录。
+	ci2Dup, created, err := e.svc.CheckIn(e.ctx, grp2.ID, "王五")
+	if err != nil || created {
+		t.Fatalf("第二组王五重复签到应幂等返回已有记录, created=%v err=%v", created, err)
+	}
+	if ci2Dup.WorkGroupID != grp2.ID {
+		t.Fatalf("重复签到返回记录应归属第二组, 实际 workgroup_id=%d（串到了第一组 %d）",
+			ci2Dup.WorkGroupID, grp1.ID)
+	}
+	if ci2Dup.ID != ci2.ID {
+		t.Fatalf("重复签到应返回第二组已有记录 id=%d, 实际 id=%d", ci2.ID, ci2Dup.ID)
+	}
+
+	// 各组签到记录互不串台。
+	list1, err := e.svc.ListCheckIns(e.ctx, grp1.ID)
+	if err != nil {
+		t.Fatalf("查询第一组签到失败: %v", err)
+	}
+	list2, err := e.svc.ListCheckIns(e.ctx, grp2.ID)
+	if err != nil {
+		t.Fatalf("查询第二组签到失败: %v", err)
+	}
+	if len(list1) != 1 || list1[0].WorkGroupID != grp1.ID {
+		t.Fatalf("第一组签到记录应为 1 条且归属第一组, 实际 %d 条: %+v", len(list1), list1)
+	}
+	if len(list2) != 1 || list2[0].WorkGroupID != grp2.ID {
+		t.Fatalf("第二组签到记录应为 1 条且归属第二组, 实际 %d 条: %+v", len(list2), list2)
+	}
+}
+
 // TestOptimisticLock 乐观锁冲突。
 func TestOptimisticLock(t *testing.T) {
 	e := newTestEnv(t)
