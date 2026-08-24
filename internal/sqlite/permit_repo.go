@@ -61,7 +61,7 @@ func (r *Repos) GetPermit(ctx context.Context, id int64) (*domain.Permit, error)
 // GetPermitByWindow 查询窗口的有效许可。
 func (r *Repos) GetPermitByWindow(ctx context.Context, windowID int64) (*domain.Permit, error) {
 	p, err := scanPermit(r.q.QueryRowContext(ctx,
-		`SELECT `+permitCols+` FROM permits WHERE window_id = ? ORDER BY id ASC LIMIT 1`, windowID))
+		`SELECT `+permitCols+` FROM permits WHERE window_id = ? ORDER BY id DESC LIMIT 1`, windowID))
 	if err != nil {
 		if err == sql.ErrNoRows {
 			return nil, ErrNotFound
