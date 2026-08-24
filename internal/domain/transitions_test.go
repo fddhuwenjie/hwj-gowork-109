@@ -16,6 +16,9 @@ func TestTransitions(t *testing.T) {
 		{domain.EntityWindow, domain.WindowStatusApplied, "grant", domain.WindowStatusGranted, true},
 		{domain.EntityWindow, domain.WindowStatusGranted, "activate", domain.WindowStatusActive, true},
 		{domain.EntityWindow, domain.WindowStatusApplied, "activate", "", false},
+		// active 只能按正常闭环 close；直接 cancel 会留下封锁/接地/作业组孤儿记录，故被拒绝。
+		{domain.EntityWindow, domain.WindowStatusActive, "cancel", "", false},
+		{domain.EntityWindow, domain.WindowStatusActive, "close", domain.WindowStatusClosed, true},
 		{domain.EntityWindow, domain.WindowStatusClosed, "grant", "", false},
 		{domain.EntityBlockade, domain.BlockadeStatusEffective, "lift", domain.BlockadeStatusLifted, true},
 		{domain.EntityGrounding, domain.GroundingStatusConfirmed, "remove", domain.GroundingStatusRemoved, true},

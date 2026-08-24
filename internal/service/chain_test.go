@@ -301,6 +301,39 @@ func TestDeviceDisableAudit(t *testing.T) {
 	}
 }
 
+// TestActiveWindowCancelRejected active 窗口只能按正常闭环关闭，取消须被拒绝，
+// 否则封锁、接地、作业组会留下孤儿记录。
+func TestActiveWindowCancelRejected(t *testing.T) {
+	e := newTestEnv(t)
+	_, sectionID, zoneID, planID := e.scaffold(t)
+	win, b, g := e.activeWindow(t, planID, zoneID, sectionID)
+	win, _ = e.svc.GetWindow(e.ctx, win.ID)
+	if win.Status != domain.WindowStatusActive {
+		t.Fatalf("前置：窗口应为 active，实际 %s", win.Status)
+	}
+
+	err := e.svc.CancelWindow(e.ctx, win.ID, win.Version, "调度")
+	requireAPIError(t, err, "state_conflict")
+
+	// 被拒绝后窗口与关联资源必须保持原样，不得留下孤儿记录。
+	win, _ = e.svc.GetWindow(e.ctx, win.ID)
+	if win.Status != domain.WindowStatusActive {
+		t.Fatalf("active 窗口取消被拒后应保持 active，实际 %s", win.Status)
+	}
+	b2, err := e.svc.GetBlockadeByWindow(e.ctx, win.ID)
+	if err != nil || b2.ID != b.ID || b2.Status != domain.BlockadeStatusEffective {
+		t.Fatalf("封锁应保持 effective 且为同一记录，实际 %+v err=%v", b2, err)
+	}
+	g2, err := e.svc.GetGrounding(e.ctx, g.ID)
+	if err != nil || g2.Status != domain.GroundingStatusConfirmed {
+		t.Fatalf("接地应保持 confirmed，实际 %+v err=%v", g2, err)
+	}
+	groups, err := e.db.Repos().WorkGroupsByWindow(e.ctx, win.ID)
+	if err != nil || len(groups) != 1 || groups[0].Status != domain.WorkGroupStatusFinished {
+		t.Fatalf("作业组应保持原状态，实际 %+v err=%v", groups, err)
+	}
+}
+
 // scaffoldIDs 返回当前环境中的计划 id（同一环境仅一个已批准计划时使用）。
 func (e *testEnv) scaffoldIDs(t *testing.T) (lineID, sectionID, zoneID, planID int64) {
 	t.Helper()

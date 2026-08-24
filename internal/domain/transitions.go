@@ -39,7 +39,6 @@ var transitions = map[string]map[string]map[string]string{
 		},
 		WindowStatusActive: {
 			"close": WindowStatusClosed,
-			"cancel": WindowStatusCancelled,
 		},
 	},
 	EntityBlockade: {
