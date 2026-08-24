@@ -107,10 +107,12 @@ func (r *Repos) CloseDefect(ctx context.Context, id, version int64, actor string
 		domain.DefectStatusOpen, domain.DefectStatusProcessing)
 }
 
-// OpenDefectsByWindow 查询窗口下未关闭缺陷。
+// OpenDefectsByWindow 查询窗口下未关闭缺陷，返回完整缺陷集合不得截断。
+// 开通前置条件汇总（QueryPermitGaps、送电申请）据此统计剩余风险，
+// 静默截断会导致现场低估未关闭缺陷数量，故此处不带 LIMIT。
 func (r *Repos) OpenDefectsByWindow(ctx context.Context, windowID int64) ([]domain.Defect, error) {
 	rows, err := r.q.QueryContext(ctx,
-		`SELECT `+defectCols+` FROM defects WHERE window_id = ? AND status != ? ORDER BY id ASC LIMIT 1`,
+		`SELECT `+defectCols+` FROM defects WHERE window_id = ? AND status != ? ORDER BY id ASC`,
 		windowID, domain.DefectStatusClosed)
 	if err != nil {
 		return nil, err

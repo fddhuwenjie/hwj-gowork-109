@@ -1,10 +1,12 @@
 package service_test
 
 import (
+	"strings"
 	"testing"
 	"time"
 
 	"hwj-gowork-109/internal/domain"
+	"hwj-gowork-109/internal/rules"
 	"hwj-gowork-109/internal/service"
 	"hwj-gowork-109/internal/sqlite"
 )
@@ -309,4 +311,59 @@ func (e *testEnv) scaffoldIDs(t *testing.T) (lineID, sectionID, zoneID, planID i
 		t.Fatal("应存在已批准计划")
 	}
 	return 0, 0, 0, plans[0].ID
+}
+
+// TestOpenDefectsByWindowNotTruncated 同一窗口存在多条未关闭缺陷时，
+// 开通前置条件查询必须汇总完整缺陷集合，不得静默截断为单条。
+// 回归：OpenDefectsByWindow 曾带 LIMIT 1，导致现场低估剩余风险。
+func TestOpenDefectsByWindowNotTruncated(t *testing.T) {
+	e := newTestEnv(t)
+	_, sectionID, zoneID, planID := e.scaffold(t)
+	win, _, _ := e.activeWindow(t, planID, zoneID, sectionID)
+	dev, err := e.svc.CreateDevice(e.ctx, zoneID, sectionID, "隔离开关", "QS-01", "隔离开关")
+	if err != nil {
+		t.Fatalf("登记设备失败: %v", err)
+	}
+	// 同一窗口登记两条未关闭缺陷。
+	if _, err := e.svc.CreateDefect(e.ctx, win.ID, dev.ID, sectionID, "定位器偏移", "medium", "", "王五"); err != nil {
+		t.Fatalf("登记缺陷 1 失败: %v", err)
+	}
+	if _, err := e.svc.CreateDefect(e.ctx, win.ID, dev.ID, sectionID, "绝缘子破损", "high", "", "王五"); err != nil {
+		t.Fatalf("登记缺陷 2 失败: %v", err)
+	}
+
+	// 服务层汇总必须保留完整缺陷集合。
+	openDefects, err := e.db.Repos().OpenDefectsByWindow(e.ctx, win.ID)
+	if err != nil {
+		t.Fatalf("查询未关闭缺陷失败: %v", err)
+	}
+	if len(openDefects) != 2 {
+		t.Fatalf("应返回 2 条未关闭缺陷，实际 %d 条（查询被截断）", len(openDefects))
+	}
+
+	// 开通前置条件查询应报告完整数量。
+	gaps, err := e.svc.QueryPermitGaps(e.ctx, win.ID)
+	if err != nil {
+		t.Fatalf("查询前置条件缺口失败: %v", err)
+	}
+	var defectGap *rules.PermitGap
+	for i := range gaps.Gaps {
+		if gaps.Gaps[i].Code == "defect_open" {
+			defectGap = &gaps.Gaps[i]
+			break
+		}
+	}
+	if defectGap == nil {
+		t.Fatalf("应报告 defect_open 缺口，实际缺口: %+v", gaps.Gaps)
+	}
+	if !strings.Contains(defectGap.Message, "2 条未关闭缺陷") {
+		t.Fatalf("defect_open 应报告 2 条未关闭缺陷，实际: %s", defectGap.Message)
+	}
+
+	// 送电申请应被缺陷阻断，且错误消息不得低估剩余数量。
+	_, err = e.svc.ApplyPowerRequest(e.ctx, win.ID, "李四")
+	requireAPIError(t, err, "rule_violation")
+	if !strings.Contains(err.Error(), "2 条未关闭缺陷") {
+		t.Fatalf("送电申请错误应报告 2 条未关闭缺陷，实际: %v", err)
+	}
 }
