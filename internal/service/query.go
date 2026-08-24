@@ -38,15 +38,15 @@ func (s *Service) QueryUnopenedSections(ctx context.Context, withinMinutes int64
 		if validPermits[w.ID] {
 			continue
 		}
-		_, err := s.db.Repos().GetPlan(ctx, w.PlanID)
+		// 区间影响范围以计划批准时冻结的区段集合为准；
+		// 后续对供电分区的绑定变更不得污染本报告（报告须代表批准时冻结的影响范围）。
+		plan, err := s.db.Repos().GetPlan(ctx, w.PlanID)
 		if err != nil {
 			return nil, mapErr(err)
 		}
-		zoneSections, err := s.db.Repos().ZoneSectionIDs(ctx, w.ZoneID)
-		if err != nil { return nil, mapErr(err) }
 		out = append(out, UnopenedSection{
 			WindowID: w.ID, ZoneID: w.ZoneID, EndAt: w.EndAt,
-			SectionIDs: zoneSections,
+			SectionIDs: plan.SectionIDs(),
 			Reason:     fmt.Sprintf("窗口将于 %d 后结束，区间尚未取得有效开通许可", w.EndAt),
 		})
 	}
